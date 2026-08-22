@@ -183,7 +183,7 @@ export async function fetchTelemetry(): Promise<FlightApiResponse> {
       payload?.states
         ?.map((state) => normalizeFlight(state))
         .filter((flight): flight is FlightTelemetry => {
-          return Boolean(flight?.latitude !== null && flight.longitude !== null);
+          return flight !== null && flight.latitude !== null && flight.longitude !== null;
         }) ?? [];
 
     if (flights.length === 0) {

@@ -81,6 +81,15 @@ async function loadFlights(signal?: AbortSignal) {
 function RadarScope({ flights }: { flights: FlightTelemetry[] }) {
   const visibleFlights = flights.slice(0, 12);
   const bounds = useMemo(() => {
+    if (visibleFlights.length === 0) {
+      return {
+        minLat: 0,
+        maxLat: 1,
+        minLon: 0,
+        maxLon: 1,
+      };
+    }
+
     const latitudes = visibleFlights.map((flight) => flight.latitude ?? 0);
     const longitudes = visibleFlights.map((flight) => flight.longitude ?? 0);
 
@@ -127,6 +136,11 @@ function RadarScope({ flights }: { flights: FlightTelemetry[] }) {
             </div>
           );
         })}
+        {visibleFlights.length === 0 ? (
+          <div className="absolute inset-0 flex items-center justify-center px-8 text-center text-sm text-cyan-100/70">
+            Telemetry targets will appear here as soon as the first feed snapshot arrives.
+          </div>
+        ) : null}
       </div>
     </section>
   );
@@ -180,10 +194,12 @@ export function SquawkDashboard() {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   useEffect(() => {
-    let interval: ReturnType<typeof setInterval> | undefined;
+    let activeController: AbortController | null = null;
 
     const request = async (initial = false) => {
+      activeController?.abort();
       const controller = new AbortController();
+      activeController = controller;
 
       try {
         if (initial) {
@@ -196,39 +212,43 @@ export function SquawkDashboard() {
         setData(nextData);
         setError(null);
       } catch (requestError) {
+        if (controller.signal.aborted) {
+          return;
+        }
+
         setError(
           requestError instanceof Error
             ? requestError.message
             : "Unable to refresh telemetry right now.",
         );
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
-
-      return () => controller.abort();
     };
 
     void request(true);
-    interval = setInterval(() => {
+    const interval = setInterval(() => {
       void request();
     }, POLL_INTERVAL_MS);
 
     return () => {
-      if (interval) {
-        clearInterval(interval);
-      }
+      activeController?.abort();
+      clearInterval(interval);
     };
   }, []);
 
   const flights = data?.flights ?? [];
   const notableFlights = flights.filter((flight) => flight.category !== "routine");
   const emergencyCount = flights.filter((flight) => flight.category === "emergency").length;
+  const trackedSpeeds = flights.filter((flight) => flight.velocity !== null);
   const averageSpeed =
-    flights.length > 0
+    trackedSpeeds.length > 0
       ? Math.round(
-          flights.reduce((total, flight) => total + (flight.velocity ?? 0), 0) /
-            flights.filter((flight) => flight.velocity !== null).length,
+          trackedSpeeds.reduce((total, flight) => total + (flight.velocity ?? 0), 0) /
+            trackedSpeeds.length,
         )
       : 0;
 
